@@ -260,11 +260,11 @@ V.home = () => {
   </section>
   <section class="split">
     <div class="card cream"><h3>For drivers</h3><ol class="steps">
-      <li><b class="n">1</b><div><b>Say what the trip is for.</b><br><span class="muted">Ask Nabo matches a car: a pickup for the Christmas tree, nine seats for the office party.</span></div></li>
+      <li><b class="n">1</b><div><b>Say what the trip is for.</b><br><span class="muted">Ask Nabo AI matches a car: a pickup for the Christmas tree, nine seats for the office party.</span></div></li>
       <li><b class="n">2</b><div><b>Walk to it.</b><br><span class="muted">Cars are minutes away, not at a station across town.</span></div></li>
       <li><b class="n">3</b><div><b>Unlock with your phone.</b><br><span class="muted">No key handover. A photo check logs the car's condition.</span></div></li></ol></div>
     <div class="card"><h3>For hosts</h3><ol class="steps">
-      <li><b class="n">1</b><div><b>Snap your car.</b><br><span class="muted">AI checks the photos match your description before it goes live.</span></div></li>
+      <li><b class="n">1</b><div><b>Snap your car.</b><br><span class="muted">Nabo AI checks the photos match your description before it goes live.</span></div></li>
       <li><b class="n">2</b><div><b>See what it can earn.</b><br><span class="muted">Earnings Radar prices the Christmas markets, trade fairs and holidays for you.</span></div></li>
       <li><b class="n">3</b><div><b>Away? Hand it to SIXT.</b><br><span class="muted">SIXT Hands-off does handover, cleaning and support.</span></div></li></ol></div>
   </section>
@@ -292,7 +292,7 @@ V.find = () => {
     </form>
     <form class="ask" id="af"><div class="in"><svg viewBox="0 0 24 24" fill="none" stroke="#C26A00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 4.7L18.5 9l-4.7 1.8L12 15.5l-1.8-4.7L5.5 9l4.7-1.3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>
       <label class="vh" for="ai-q">What is the trip for?</label><input id="ai-q" placeholder="What's the trip? e.g. bringing a Christmas tree home, Christkindlmarkt with 7 friends" value="${esc(S.ask ? S.ask.q : '')}" autocomplete="off"></div>
-      <button class="btn ink" type="submit">Ask Nabo</button></form>
+      <button class="btn ink" type="submit">Ask Nabo AI</button></form>
     ${A ? askBox() : ''}
     <div class="chips" role="group" aria-label="Car type">${D.segments.map(s => `<button class="chip" data-seg="${s.id}" aria-pressed="${!only && S.q.seg === s.id}">${esc(s.label)}</button>`).join('')}
       <button class="chip xm" id="busyTry" aria-pressed="${busy}">Christmas market weekend</button></div>
@@ -448,7 +448,7 @@ V.car = id => {
       <div class="incl">
         <div>${ico('shield')}<span><b>Insurance by SIXT.</b> <span class="muted">Liability and damage cover for every trip.</span></span></div>
         <div>${ico('clock')}<span><b>24/7 SIXT support.</b> <span class="muted">Breakdown, accident or a flat battery, call SIXT.</span></span></div>
-        <div>${ico('camera')}<span><b>Photo check at pickup and return.</b> <span class="muted">AI logs the condition so nobody argues about scratches.</span></span></div>
+        <div>${ico('camera')}<span><b>Photo check at pickup and return.</b> <span class="muted">Nabo AI logs the condition so nobody argues about scratches.</span></span></div>
       </div>
       <h3 style="margin-top:26px">Where it's parked</h3>
       <div class="mapbox mini">${mapHTML([c], { key: 'car', focus: c, static: true })}</div>
@@ -527,7 +527,7 @@ V.trip = () => {
       </div>
       <div class="card">
         <h3>Photo check at pickup</h3>
-        <p class="muted" style="margin:6px 0 14px">Snap the car from the front, back and both sides. AI compares it with the listing photo and logs any existing damage, so you don't pay for someone else's scratch.</p>
+        <p class="muted" style="margin:6px 0 14px">Snap the car from the front, back and both sides. Nabo AI compares it with the listing photo and logs any existing damage, so you don't pay for someone else's scratch.</p>
         ${photoCtrls('pc')}
         <div id="pcOut" style="margin-top:14px">${t.pickupLog ? logView(t.pickupLog) : ''}</div>
       </div>
@@ -735,7 +735,7 @@ V.radar = () => {
         <div id="ochart"></div>
         <div class="best" id="obest"></div>
         <div id="oai" class="aibox" hidden></div>
-        <div class="ctrls" style="margin-top:16px"><a class="btn gold" href="#add" id="olist">List this car</a><button class="btn ink" type="button" id="otune">Tune with AI</button></div>
+        <div class="ctrls" style="margin-top:16px"><a class="btn gold" href="#add" id="olist">List this car</a><button class="btn ink" type="button" id="otune">Tune with Nabo AI</button></div>
         <p class="small muted" style="margin:12px 0 0">Estimates, not a promise. Nabo's Munich model: car type, age, neighbourhood and dated local peaks, after Nabo's fee and SIXT insurance.</p>
       </div>
     </div>
@@ -751,8 +751,8 @@ function drawCalc() {
   const top = [...R.months].filter(m => m.events.length).sort((a, b) => b.earn - a.earn).slice(0, 3);
   $('#obest').innerHTML = top.length ? `<b>Best months</b>${top.map(m => `<span><i></i>${esc(m.label)}: ${esc(m.events.map(e => EV_SHORT[e] || e).join(' + '))} · ${eur(m.earn)}</span>`).join('')}` : '<span class="small muted">Peak pricing is off.</span>';
   const ai = S.calcAI && S.calcAI.key === calcKey(C) ? S.calcAI : null, box = $('#oai');
-  box.hidden = !ai; box.innerHTML = ai ? `<b class="h" style="font-size:17px">AI read</b><div>${esc(ai.insight || '')}</div><div class="small muted">${esc(ai.label)} · base ${eur(ai.base)}/day</div>` : '';
-  $('#otune').textContent = ai ? 'Re-run AI pricing' : 'Tune with AI';
+  box.hidden = !ai; box.innerHTML = ai ? `<b class="h" style="font-size:17px">Nabo AI read</b><div>${esc(ai.insight || '')}</div><div class="small muted">${esc(ai.label)} · base ${eur(ai.base)}/day</div>` : '';
+  $('#otune').textContent = ai ? 'Re-run Nabo AI pricing' : 'Tune with Nabo AI';
   store.set('calc', C);
 }
 function bindRadar() {
@@ -818,7 +818,7 @@ function bindHost() {
 /* ---------- add a car (host wizard) ---------- */
 V.add = () => {
   const A = S.add, st = A.step;
-  const steps = ['Photos', 'Details', 'AI check', 'Price & publish'];
+  const steps = ['Photos', 'Details', 'Nabo AI check', 'Price & publish'];
   const head = `<div class="stepper" aria-label="Steps">${steps.map((s, i) => `<span class="${i + 1 === st ? 'on' : i + 1 < st ? 'done' : ''}"><b>${i + 1 < st ? '✓' : i + 1}</b>${esc(s)}</span>`).join('')}</div>`;
   let body = '';
   if (st === 1) body = `<h2>Snap your car</h2><p class="muted" style="margin:6px 0 18px">Front three-quarter view in daylight works best. ${coarse() ? 'Your camera opens directly.' : 'On your phone, Nabo opens the camera.'}</p>
@@ -828,7 +828,7 @@ V.add = () => {
       <div class="ctrls" style="justify-content:center"><button class="btn line sm" data-demo="img/host-estate.jpg">Grey estate on the street</button><button class="btn line sm" data-demo="img/host-garage.jpg">Phone snap in a garage</button></div></div>
     <div class="thumbs">${A.photos.map((p, i) => `<div><img src="${p.url}" alt="Photo ${i + 1}"><button aria-label="Remove photo ${i + 1}" data-rm="${i}">×</button></div>`).join('')}</div>
     <div class="ctrls" style="margin-top:20px"><button class="btn gold" id="n1" ${A.photos.length ? '' : 'disabled'}>Continue</button></div>`;
-  if (st === 2) { const d = A.details; body = `<h2>Describe it</h2><p class="muted" style="margin:6px 0 18px">AI checks this against your photos in the next step.</p>
+  if (st === 2) { const d = A.details; body = `<h2>Describe it</h2><p class="muted" style="margin:6px 0 18px">Nabo AI checks this against your photos in the next step.</p>
     <form class="form" id="df">
       <label>Type<select name="seg">${D.segments.filter(s => s.id !== 'all').map(s => `<option value="${s.id}" ${d.seg === s.id ? 'selected' : ''}>${esc(s.label)}</option>`).join('')}</select></label>
       <label>Listing title<input name="title" value="${esc(d.title)}" maxlength="40" required></label>
@@ -841,8 +841,8 @@ V.add = () => {
       <label class="full">Where it's parked<select name="area">${Object.keys(D.areas).map(a => `<option ${d.area === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>
       <label class="full">Description<textarea name="desc" maxlength="400">${esc(d.desc)}</textarea></label>
     </form>
-    <div class="ctrls" style="margin-top:20px"><button class="btn line" id="b2">Back</button><button class="btn gold" id="n2">Run AI check</button></div>`; }
-  if (st === 3) { const c = A.check; body = `<h2>AI Listing Check</h2><p class="muted" style="margin:6px 0 18px">Drivers trust listings whose photos match the words.</p>
+    <div class="ctrls" style="margin-top:20px"><button class="btn line" id="b2">Back</button><button class="btn gold" id="n2">Run Nabo AI check</button></div>`; }
+  if (st === 3) { const c = A.check; body = `<h2>Nabo AI listing check</h2><p class="muted" style="margin:6px 0 18px">Drivers trust listings whose photos match the words.</p>
     ${c ? checkView(c) : '<div class="card cream">Running…</div>'}
     <div class="ctrls" style="margin-top:20px"><button class="btn line" id="b3">Edit details</button><button class="btn line" id="r3">Retake photos</button><button class="btn line" id="a3">Run check again</button><button class="btn gold" id="n3" ${c && !c.blocking ? '' : 'disabled'}>Continue</button></div>
     ${c && c.blocking ? '<p class="small" style="margin-top:10px;color:#9c1a14">Fix the mismatch first: update the details or retake the photo.</p>' : ''}`; }
@@ -850,9 +850,9 @@ V.add = () => {
     <div class="split" style="margin-top:16px">
       <div class="card"><div class="small muted">Suggested price per day</div><div style="display:flex;align-items:center;gap:10px;margin:6px 0"><span class="h" style="font-size:40px;font-weight:900">€</span><input id="pp" type="number" min="10" max="400" value="${esc(p ? p.base : 45)}" style="font:900 40px Gabarito;width:140px;border:1.5px solid var(--line);border-radius:12px;padding:4px 10px" aria-label="Price per day in euro"><span class="muted">/day</span></div>
         <div class="small muted">${p ? esc(p.note) : ''}</div>
-        ${p && p.peak ? `<div class="banner" style="margin-top:12px"><span class="tag red">Christmas</span><span class="small">AI sets <b>${eur(p.peak)}</b>/day for the Christmas-market weeks, until 23 Dec, automatically.</span></div>` : ''}</div>
+        ${p && p.peak ? `<div class="banner" style="margin-top:12px"><span class="tag red">Christmas</span><span class="small">Nabo AI sets <b>${eur(p.peak)}</b>/day for the Christmas-market weeks, until 23 Dec, automatically.</span></div>` : ''}</div>
       <div style="display:grid;gap:10px">
-        <label class="fld">Your first name, shown to drivers<input id="hn" value="${esc(S.name)}" maxlength="30" autocomplete="given-name" placeholder="e.g. Mert"></label>
+        <label class="fld">Your first name, shown to drivers<input id="hn" value="${esc(S.name)}" maxlength="30" autocomplete="given-name" placeholder="e.g. Luca"></label>
         <label class="toggle"><input type="checkbox" id="o1" ${S.add.opts.delivery ? 'checked' : ''}><span><b>I can deliver within 2 km</b><br><span class="small muted">Drivers pay €12, you bring the car to them.</span></span></label>
         <label class="toggle"><input type="checkbox" id="o2" ${S.add.opts.handsOff ? 'checked' : ''}><span><b>SIXT Hands-off when I'm away</b><br><span class="small muted">SIXT does handover, cleaning and support. You keep 55%.</span></span></label>
         <div class="seg" role="group" aria-label="Availability"><button data-av2="weekends" aria-pressed="${S.add.opts.availability === 'weekends'}">Weekends</button><button data-av2="most" aria-pressed="${S.add.opts.availability === 'most'}">Most days</button></div>
@@ -866,9 +866,9 @@ function checkView(c) {
   const r = c.res || {}, v = r.verdict || 'unclear';
   const V2 = { match: ['ok', 'Photos match your description'], mismatch: ['red', "Photos don't match your description"], unclear: ['', 'Could not confirm the photos'] }[v] || ['', 'Checked'];
   return `<div class="check">
-    <div class="verdict"><span class="tag ${V2[0]}">${esc(v)}</span><div><div class="h">${esc(V2[1])}</div><div class="small muted">${esc(c.label)}${r.confidence != null ? ` · confidence ${Math.round(r.confidence * 100)}%` : ''}${r.detected ? ` · AI sees: ${esc([r.detected.colour, r.detected.type, r.detected.make_model_guess].filter(Boolean).join(', '))}` : ''}</div></div></div>
+    <div class="verdict"><span class="tag ${V2[0]}">${esc(v)}</span><div><div class="h">${esc(V2[1])}</div><div class="small muted">${esc(c.label)}${r.confidence != null ? ` · confidence ${Math.round(r.confidence * 100)}%` : ''}${r.detected ? ` · Nabo AI sees: ${esc([r.detected.colour, r.detected.type, r.detected.make_model_guess].filter(Boolean).join(', '))}` : ''}</div></div></div>
     ${(r.issues || []).length ? `<ul class="issues">${r.issues.map(i => `<li><span class="tag ${i.severity === 'high' ? 'red' : ''}" style="padding:2px 8px">${esc(i.severity || 'low')}</span><span><b>${esc(({ plate: 'Licence plate visible', damage: 'Damage', lighting: 'Lighting', blur: 'Blurry photo', mismatch: 'Mismatch', people: 'Person in photo' }[i.kind]) || 'Note')}</b>: ${esc(i.note)}</span></li>`).join('')}</ul>` : '<p class="muted">No issues found.</p>'}
-    ${r.suggested_title || r.suggested_description ? `<div class="aibox"><b class="h" style="font-size:17px">AI wrote this for you</b><div><b>${esc(r.suggested_title || '')}</b></div><div class="small">${esc(r.suggested_description || '')}</div><div class="ctrls"><button class="btn sm ink" id="use">Use it</button>${v === 'mismatch' && r.detected ? '<button class="btn sm line" id="fix">Update details to what AI saw</button>' : ''}</div></div>` : ''}
+    ${r.suggested_title || r.suggested_description ? `<div class="aibox"><b class="h" style="font-size:17px">Nabo AI wrote this for you</b><div><b>${esc(r.suggested_title || '')}</b></div><div class="small">${esc(r.suggested_description || '')}</div><div class="ctrls"><button class="btn sm ink" id="use">Use it</button>${v === 'mismatch' && r.detected ? '<button class="btn sm line" id="fix">Update details to what AI saw</button>' : ''}</div></div>` : ''}
   </div>`;
 }
 function bindAdd() {
@@ -905,7 +905,7 @@ function bindAdd() {
 const cap = s => String(s).charAt(0).toUpperCase() + String(s).slice(1);
 async function runListingCheck() {
   const A = S.add;
-  OV.load('Checking your photos…', 'AI compares the photos with your description');
+  OV.load('Checking your photos…', 'Nabo AI compares the photos with your description');
   try {
     const shr = await Promise.all(A.photos.slice(0, 4).map(p => shrink(p.file, 1024)));
     await AI.init();

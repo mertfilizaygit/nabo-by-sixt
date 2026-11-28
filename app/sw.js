@@ -1,6 +1,6 @@
 /* Nabo service worker: network first, cache as fallback, so the app opens offline
    but never serves a stale build while online. API calls always go to the network. */
-const CACHE = 'nabo-v3';
+const CACHE = 'nabo-v4';
 const SHELL = [
   './', 'index.html', 'data.js', 'loader.js', 'ai.js', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',

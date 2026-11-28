@@ -7,7 +7,7 @@
     provider: 'checking', images: false, sixtLive: false, db: false, _s: null, _ready: null,
     on(fn) { listeners.push(fn); fn(this.provider); },
     label() {
-      return { claude: 'AI by Claude', gateway: 'AI via SIXT LLM Gateway', offline: 'AI offline · baseline model', checking: 'Connecting AI…' }[this.provider];
+      return { claude: 'Nabo AI · Claude', gateway: 'Nabo AI · SIXT LLM Gateway', offline: 'Nabo AI offline · baseline model', checking: 'Connecting Nabo AI…' }[this.provider];
     },
     init() {
       if (this._ready) return this._ready;
