@@ -71,3 +71,9 @@ server/   the same API as a plain Node server
 ```
 
 The listings are demo data with generated photos. The peak dates are real: Oktoberfest 18 Sep–3 Oct 2027, IAA Mobility 7–12 Sep 2027, BAU 11–15 Jan 2027, and the Bavarian school holidays 2026/27.
+
+## Shared data (listings, bookings, chats)
+
+`api/data` keeps published listings, bookings (with a server-side double-booking check) and driver/host chats in Upstash Redis.
+Connect an Upstash for Redis database to the Vercel project (Storage tab); Vercel adds `KV_REST_API_URL` and `KV_REST_API_TOKEN`, and the code accepts any prefix.
+Without a database the app keeps everything in the browser, so it still works offline. There are no accounts: each device gets a random id.
