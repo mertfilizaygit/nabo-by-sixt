@@ -21,8 +21,8 @@ window.NABO_DATA = {
     { id: 'classic', label: 'Classics' }
   ],
   listings: [
-    { id: 'c1', title: 'Compact hatchback', seg: 'everyday', img: 'img/car-c1.jpg', pos: [2010, 1360], color: 'Dark blue', year: 2019, seats: 5, fuel: 'Petrol', gear: 'Manual', area: 'Schwabing', walk: 4, price: 32, host: 'Anna', pickup: ['keyless'], delivery: true, handsOff: true,
-      blurb: 'Easy city car with Apple CarPlay and a big boot for an IKEA run. Parked on a quiet cobbled street, keyless pickup.', feats: ['CarPlay', 'Parking sensors', 'Child seat on request'], booked: [['2026-12-11', '2026-12-13'], ['2027-09-18', '2027-10-03']] },
+    { id: 'c1', title: 'Small SUV', seg: 'everyday', img: 'img/car-c1-suv.jpg', pos: [2010, 1360], color: 'Red, black roof', year: 2019, seats: 5, fuel: 'Petrol', gear: 'Automatic', area: 'Schwabing', walk: 4, price: 32, host: 'Anna', pickup: ['keyless'], delivery: true, handsOff: true,
+      blurb: 'Small SUV with a high seat, Apple CarPlay and a big boot for an IKEA run. Parked outside a café in Schwabing, keyless pickup.', feats: ['CarPlay', 'Parking sensors', 'Child seat on request'], booked: [['2026-12-11', '2026-12-13'], ['2027-09-18', '2027-10-03']] },
     { id: 'c2', title: 'Electric hatchback', seg: 'electric', img: 'img/car-c2.jpg', pos: [1722, 1638], color: 'White', year: 2022, seats: 5, fuel: 'Electric · 300 km', gear: 'Automatic', area: 'Maxvorstadt', walk: 6, price: 38, host: 'Tobias', pickup: ['keyless'], delivery: false, handsOff: true,
       blurb: 'Quiet, quick and always charged at pickup. It lives at the street charger, Type 2 cable in the boot.', feats: ['Charging card', 'Heat pump', 'Adaptive cruise'], booked: [['2026-12-11', '2026-12-13']] },
     { id: 'c3', title: 'Family estate', seg: 'family', img: 'img/car-c3.jpg', pos: [2148, 2052], color: 'Dark green', year: 2016, seats: 5, fuel: 'Diesel', gear: 'Automatic', area: 'Haidhausen', walk: 8, price: 44, host: 'Markus', pickup: ['keyless', 'meet'], delivery: true, handsOff: true,
