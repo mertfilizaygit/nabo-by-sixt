@@ -12,6 +12,9 @@ const store = {
   set(k, v) { try { localStorage.setItem('nabo.' + k, JSON.stringify(v)); } catch (e) {} }
 };
 const SEG_LABEL = Object.fromEntries(D.segments.map(s => [s.id, s.label]));
+// no accounts: each device gets a random id, sent with every call to api/data
+const UID = store.get('uid', '') || (() => { const v = Array.from(crypto.getRandomValues(new Uint8Array(12)), b => b.toString(16).padStart(2, '0')).join(''); store.set('uid', v); return v; })();
+const sleep = ms => new Promise(r => setTimeout(r, ms));
 const BUSY = D.busyWeekend;
 const DEF = { from: '2026-12-05', to: '2026-12-06' };
 
@@ -25,9 +28,10 @@ const S = {
   add: { step: 1, photos: [], details: { seg: 'family', title: 'Estate car', make: 'VW Passat Variant', colour: 'Grey', year: 2017, seats: 5, fuel: 'Diesel', gear: 'Automatic', area: 'Haidhausen', desc: 'Grey estate with a big boot, parked by the recycling bins on our street. Good for IKEA runs and weekends in the Alps.' }, check: null, price: null, opts: { delivery: true, handsOff: true, availability: 'weekends' } },
   calc: Object.assign({ seg: 'family', year: 2019, area: 'Haidhausen', days: 10, plan: 'self', cars: 1, peaks: true }, store.get('calc', {})),
   calcAI: null,
-  pushed: false
+  pushed: false,
+  name: store.get('name', ''), shared: [], dbBooked: {}, host: [], unread: {}, last: {}
 };
-const all = () => [...S.mine, ...D.listings];
+const all = () => [...S.mine, ...S.shared, ...D.listings];
 const byId = id => all().find(c => c.id === id);
 
 /* ---------- overlay loader ---------- */
@@ -60,10 +64,64 @@ const whenTxt = e => e.inDays === 0 ? 'now on' : `in ${e.inDays} days`;
 
 /* ---------- availability ---------- */
 const overlap = (f, t, a, b) => d0(f) <= d0(b) && d0(t) >= d0(a);
-const available = c => !c.paused && !(c.booked || []).some(([a, b]) => overlap(S.q.from, S.q.to, a, b));
+const available = c => !c.paused && ![...(c.booked || []), ...(S.dbBooked[c.id] || [])].some(([a, b]) => overlap(S.q.from, S.q.to, a, b));
 const busyOn = () => overlap(S.q.from, S.q.to, BUSY.from, BUSY.to);
 function days(f, t) { return Math.max(1, Math.round((d0(t) - d0(f)) / 86400000) + 1); }
 const code = p => p + '-' + Math.random().toString(36).slice(2, 6).toUpperCase();
+
+/* ---------- shared backend: listings, bookings and chats in Upstash Redis via api/data (falls back to this browser) ---------- */
+const DB = {
+  on: false, busy: false,
+  async call(op, data = {}) {
+    const r = await fetch('api/data', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ op, uid: UID, ...data }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(j.error || 'Server error ' + r.status), { status: r.status, code: j.code || 'db' });
+    return j;
+  },
+  async sync() { if (!this.on || this.busy) return; this.busy = true; try { applyState(await this.call('state')); } catch (e) {} finally { this.busy = false; } }
+};
+let firstSync = true, chatOpen = null;
+const snap = () => JSON.stringify([S.shared.map(c => c.id + c.paused), S.mine.map(c => c.id + c.paused), S.dbBooked, S.host.map(b => b.code + b.status + b.stage), S.trip && [S.trip.code, S.trip.status, S.trip.stage], S.past.map(p => p.code + p.rating)]);
+function applyState(j) {
+  const before = snap(), prevHost = new Set(S.host.map(b => b.code)), prevUnread = S.unread;
+  S.mine = (j.listings || []).filter(c => c.owner === UID).map(c => ({ ...c, mine: true, hostName: c.host, host: 'You' }));
+  S.shared = (j.listings || []).filter(c => c.owner !== UID);
+  S.dbBooked = j.booked || {}; S.host = j.host || []; S.unread = j.unread || {}; S.last = j.last || {};
+  const trips = j.trips || [], act = trips.find(b => b.status === 'confirmed');
+  if (act) S.trip = { ...act }; else if (S.trip && S.trip.code && trips.some(b => b.code === S.trip.code)) S.trip = null;
+  store.set('trip', S.trip);
+  const done = trips.filter(b => b.status === 'done').map(b => ({ code: b.code, carId: b.carId, title: b.title, host: b.hostName, from: b.from, to: b.to, total: b.total, rating: b.rating, justDone: S.past.some(p => p.code === b.code && p.justDone) }));
+  if (done.length) { S.past = done; store.set('past', S.past); }
+  if (!firstSync) {
+    S.host.filter(b => !prevHost.has(b.code) && b.status === 'confirmed').forEach(b => push('New booking', `${b.driverName} booked your ${b.title} for ${fmtD(b.from)}–${fmtD(b.to)}.`, 8000, 'host'));
+    for (const [k, n] of Object.entries(S.unread)) if (n > (prevUnread[k] || 0) && !(chatOpen && chatOpen.key === k) && S.last[k]) push(k.startsWith('host:') ? 'New message from a driver' : 'New message from your host', S.last[k].text, 7000, k.startsWith('host:') ? 'host' : 'trip');
+  }
+  firstSync = false;
+  if (snap() !== before) softRender(); else badges();
+}
+// re-render only when it cannot interrupt the user
+function softRender() {
+  const r = (location.hash || '#home').slice(1).split('-')[0], a = document.activeElement;
+  if (r === 'add' || r === 'radar' || chatOpen || $('#overlay').classList.contains('on') || (a && /INPUT|TEXTAREA|SELECT/.test(a.tagName))) return badges();
+  const y = window.scrollY; render(); window.scrollTo(0, y);
+}
+function badges() {
+  const t = S.trip, b = $('#msgBtn'); if (b && t) { const n = S.unread['driver:' + t.code] || 0, d = $('.dot', b); if (n && !d) b.insertAdjacentHTML('beforeend', `<span class="dot">${n}</span>`); else if (d) { if (n) d.textContent = n; else d.remove(); } }
+  $$('[data-chat]').forEach(x => { const n = S.unread['host:' + x.dataset.chat] || 0, d = $('.dot', x); if (n && !d) x.insertAdjacentHTML('beforeend', `<span class="dot">${n}</span>`); else if (d && !n) d.remove(); });
+}
+async function book(x) {
+  if (DB.on) {
+    try { const j = await DB.call('book', { name: S.name, booking: x }); S.trip = { ...j.booking }; store.set('trip', S.trip); DB.sync(); return true; }
+    catch (e) { if (e.status === 409) { OV.error(e.message, 'Pick other dates or another car.'); DB.sync(); return false; } }
+  }
+  S.trip = { ...x, code: code(x.type === 'sixt' ? 'SX' : 'NB'), stage: 'booked', status: 'confirmed', local: true }; store.set('trip', S.trip); return true;
+}
+function tripPatch(patch) {
+  const t = S.trip; if (!t) return;
+  if (patch.stage) t.stage = patch.stage; if (patch.pickupLog) t.pickupLog = patch.pickupLog; if (patch.returnLog) t.returnLog = patch.returnLog;
+  store.set('trip', t);
+  if (DB.on && !t.local) DB.call('booking', { code: t.code, patch }).catch(() => {});
+}
 
 /* ---------- map: real Munich (© OpenStreetMap contributors), drag + pinch + wheel zoom ---------- */
 const MP = D.map;
@@ -156,18 +214,14 @@ function mapPreview(c) {
     <div class="mb"><a class="btn line sm" href="#car-${esc(c.id)}">Details</a><button class="btn gold sm" type="button" id="mres" ${on ? '' : 'disabled'}>${on ? 'Reserve · pay at pickup' : 'Booked for these dates'}</button></div>
   </div>`;
 }
-function makeTrip(c, f, t, pickup, total) {
-  S.trip = { carId: c.id, from: f, to: t, pickup, total, code: code('NB'), stage: 'booked' };
-  store.set('trip', S.trip);
-}
-function quickReserve(c) {
+const tripFor = (c, f, t, pickup, total) => ({ type: 'nabo', carId: c.id, from: f, to: t, pickup, total, title: c.title, hostName: c.hostName || c.host });
+async function quickReserve(c) {
   const f = S.q.from, t = S.q.to;
   OV.load('Reserving…', `Telling ${c.host} you're coming`);
-  setTimeout(() => {
-    makeTrip(c, f, t, c.pickup.includes('keyless') ? 'keyless' : 'meet', c.price * days(f, t));
-    S.mapSel = null; S.showMap = false; document.body.classList.remove('mapmode');
-    OV.hide(); location.hash = 'trip'; toast(`<b>Reserved.</b>&nbsp;${esc(c.title)} · ${fmtD(f)}`);
-  }, 1500);
+  const [ok] = await Promise.all([book(tripFor(c, f, t, c.pickup.includes('keyless') ? 'keyless' : 'meet', c.price * days(f, t))), sleep(1500)]);
+  if (!ok) return;
+  S.mapSel = null; S.showMap = false; document.body.classList.remove('mapmode');
+  OV.hide(); location.hash = 'trip'; toast(`<b>Reserved.</b>&nbsp;${esc(c.title)} · ${fmtD(f)}`);
 }
 // pins select a car on the map; the preview card on the map finishes the choice
 function bindMap(box) {
@@ -317,10 +371,9 @@ async function loadSixtLive() {
 function sixtReserve(id) {
   const o = D.sixtOffers.find(x => x.id === id), f = S.q.from, t = S.q.to;
   OV.load('Reserving with SIXT…', `${o.model} or similar · ${D.sixtBranch.name}`);
-  setTimeout(() => {
-    S.trip = { type: 'sixt', offerId: id, from: f, to: t, total: o.price * days(f, t), code: code('SX') };
-    store.set('trip', S.trip); OV.hide(); location.hash = 'trip'; toast(`<b>Reserved with SIXT.</b>&nbsp;${esc(o.model)} or similar, pay at pickup.`);
-  }, 1400);
+  Promise.all([book({ type: 'sixt', offerId: id, from: f, to: t, total: o.price * days(f, t), title: o.model + ' or similar', hostName: 'SIXT' }), sleep(1400)]).then(([ok]) => {
+    if (!ok) return; OV.hide(); location.hash = 'trip'; toast(`<b>Reserved with SIXT.</b>&nbsp;${esc(o.model)} or similar, pay at pickup.`);
+  });
 }
 
 /* ---------- Ask Nabo ---------- */
@@ -410,6 +463,7 @@ V.car = id => {
         ${c.pickup.includes('meet') ? opt('meet', `Meet ${c.host}`, 'Quick hello and key handover', 0, !c.pickup.includes('keyless')) : ''}
         ${c.delivery ? opt('deliver', 'Delivered to your door', `${c.host === 'You' ? 'You deliver' : c.host + ' brings it'} within 2 km`, 12, false) : ''}
       </fieldset>
+      <label class="nm">Your first name<input id="bn" value="${esc(S.name)}" autocomplete="given-name" maxlength="30" placeholder="So ${esc(c.host)} knows who is coming"></label>
       <div class="sum" id="sum"></div>
       <button class="btn gold" id="reserve" ${on ? '' : 'disabled'}>Reserve · pay at pickup</button>
       <p class="small muted" style="text-align:center">No checkout. You only pay when you pick up the car. Free cancellation until pickup.</p>
@@ -426,10 +480,13 @@ function bindCar(id) {
   };
   $$('#bf,#bt,input[name=pu]').forEach(x => x.onchange = () => { S.q.from = $('#bf').value; S.q.to = $('#bt').value; upd(); const on = available(c); $('#reserve').disabled = !on; $('#bkd').innerHTML = on ? '' : bookedNote(); });
   upd();
-  $('#reserve').onclick = () => {
+  $('#reserve').onclick = async () => {
     const f = $('#bf').value, t = $('#bt').value, n = days(f, t), pu = $('input[name=pu]:checked');
+    const nm = $('#bn').value.trim(); if (nm) { S.name = nm; store.set('name', nm); }
     OV.load('Reserving…', `Telling ${c.host} you're coming`);
-    setTimeout(() => { makeTrip(c, f, t, pu ? pu.value : 'meet', c.price * n + (pu ? +pu.dataset.p : 0)); OV.hide(); location.hash = 'trip'; toast(`<b>Reserved.</b>&nbsp;${esc(c.title)} · ${fmtD(f)}`); }, 1500);
+    const [ok] = await Promise.all([book(tripFor(c, f, t, pu ? pu.value : 'meet', c.price * n + (pu ? +pu.dataset.p : 0))), sleep(1500)]);
+    if (!ok) return;
+    OV.hide(); location.hash = 'trip'; toast(`<b>Reserved.</b>&nbsp;${esc(c.title)} · ${fmtD(f)}`);
   };
 }
 function ico(k) {
@@ -481,7 +538,7 @@ V.trip = () => {
       <div id="rcOut" style="margin-top:14px"></div>
       <div class="ctrls" style="margin-top:14px"><button class="btn gold" id="endTrip" type="button">End trip</button><span class="small muted">You pay ${eur(t.total)} at the end. Nothing else.</span></div>
     </div>
-  </section></div>${chatSheet(c, t)}`;
+  </section></div>${chatShell()}`;
 };
 const lockSvg = open => open ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="48" height="48"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.7-1.5"/></svg>' : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 const photoCtrls = id => `<input type="file" id="${id}" accept="image/*" ${coarse() ? 'capture="environment"' : ''} multiple class="vh" tabindex="-1">
@@ -503,25 +560,67 @@ function sixtTrip(t) {
 const doneCard = p => `<div class="done card cream"><span class="tag ok">Trip complete</span><h2 style="margin-top:10px">Thanks for driving with ${esc(p.host)}.</h2><p class="muted">${esc(p.title)} · ${fmtD(p.from)}–${fmtD(p.to)} · paid ${eur(p.total)}</p>
   <div class="stars" role="radiogroup" aria-label="Rate ${esc(p.host)}">${[1, 2, 3, 4, 5].map(i => `<button type="button" data-star="${i}" aria-label="${i} star${i > 1 ? 's' : ''}" aria-pressed="${(p.rating || 0) >= i}">★</button>`).join('')}</div>
   <p class="small muted" id="rateTxt">${p.rating ? 'Thanks, your rating is saved.' : `How was ${esc(p.host)}'s car?`}</p></div>`;
-const unread = t => ((S.chat[t.code] || []).filter(m => m.from === 'host' && !m.read)).length;
-function chatSheet(c, t) {
-  return `<div class="sheet" id="chat" aria-hidden="true"><div class="sh-in" role="dialog" aria-label="Chat with ${esc(c.host)}">
-    <div class="sh-h"><span class="av">${esc(c.host[0])}</span><div><b>${esc(c.host)}</b><div class="small muted">Host · ${esc(c.title)} · ${esc(c.area)}</div></div><button class="x" type="button" id="chatX" aria-label="Close">×</button></div>
-    <div class="msgs" id="msgs"></div>
-    <div class="quick">${["I'm 5 minutes away", 'Where exactly is the car?', 'Can I pick it up an hour later?'].map(q => `<button type="button" class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('')}</div>
-    <form class="mform" id="mf"><label class="vh" for="mi">Message</label><input id="mi" placeholder="Message ${esc(c.host)}" autocomplete="off"><button class="btn gold sm">Send</button></form>
-  </div></div>`;
+const unread = t => DB.on && !t.local ? (S.unread['driver:' + t.code] || 0) : ((S.chat[t.code] || []).filter(m => m.from === 'host' && !m.read)).length;
+const chatShell = () => `<div class="sheet" id="chat" aria-hidden="true"><div class="sh-in" role="dialog" aria-labelledby="chName">
+  <div class="sh-h"><span class="av" id="chAv"></span><div><b id="chName"></b><div class="small muted" id="chSub"></div></div><button class="x" type="button" id="chatX" aria-label="Close">×</button></div>
+  <div class="msgs" id="msgs"></div><div class="quick" id="chQuick"></div>
+  <form class="mform" id="mf"><label class="vh" for="mi">Message</label><input id="mi" autocomplete="off"><button class="btn gold sm">Send</button></form></div></div>`;
+// one chat for both sides: driver on the Trip page, host on the Hosting page
+let chatTimer = null;
+function openChat(o) {
+  const sheet = $('#chat'), msgs = $('#msgs'), key = o.as + ':' + o.code, server = DB.on && !o.local;
+  chatOpen = { key };
+  $('#chAv').textContent = (o.other || '?')[0]; $('#chName').textContent = o.other; $('#chSub').textContent = o.sub; $('#mi').placeholder = 'Message ' + o.other;
+  const quick = o.as === 'driver' ? ["I'm 5 minutes away", 'Where exactly is the car?', 'Can I pick it up an hour later?'] : ['The car is ready, see you soon!', 'The key is in the key box.', 'Message me when you park it, thanks!'];
+  $('#chQuick').innerHTML = quick.map(q => `<button type="button" class="chip" data-q="${esc(q)}">${esc(q)}</button>`).join('');
+  const hhmm = at => new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  let list = [];
+  const draw = typing => { msgs.innerHTML = (list.length ? list.map(m => `<div class="m ${m.from === o.as ? 'me' : 'host'}">${esc(m.text)}<span>${esc(m.time || hhmm(m.at))}</span></div>`).join('') : `<p class="small muted" style="text-align:center;margin:20px 0">${o.as === 'driver' ? `Say hi to ${esc(o.other)}. Replies usually come within minutes.` : `Write to ${esc(o.other)} about the pickup.`}</p>`) + (typing ? '<div class="m host typing"><i></i><i></i><i></i></div>' : ''); msgs.scrollTop = 1e6; };
+  const local = () => { list = (S.chat[o.code] || []).map(m => ({ ...m, from: m.from === 'me' ? 'driver' : 'host' })); };
+  const load = async () => {
+    if (!server) { local(); (S.chat[o.code] || []).forEach(m => m.read = true); store.set('chat', S.chat); draw(); return; }
+    try { const j = await DB.call('chat', { code: o.code, as: o.as }); if (JSON.stringify(j.messages) !== JSON.stringify(list)) { list = j.messages; draw(); } } catch (e) {}
+  };
+  const close = () => { sheet.classList.remove('on'); sheet.setAttribute('aria-hidden', 'true'); clearInterval(chatTimer); chatOpen = null; delete S.unread[key]; badges(); };
+  sheet.classList.add('on'); sheet.setAttribute('aria-hidden', 'false'); delete S.unread[key]; badges();
+  draw(); load(); clearInterval(chatTimer); if (server) chatTimer = setInterval(load, 3000);
+  $('#chatX').onclick = close; sheet.onclick = e => { if (e.target === sheet) close(); };
+  const send = async text => {
+    text = text.trim(); if (!text) return; $('#mi').value = '';
+    const ai = o.as === 'driver' && !(o.booking && o.booking.owner);
+    if (server) {
+      list = [...list, { from: o.as, text, at: Date.now() }]; draw(ai);
+      try { const j = await DB.call('send', { code: o.code, as: o.as, text, car: o.car && { host: o.car.host, title: o.car.title, color: o.car.color, area: o.car.area, walk: o.car.walk } }); list = j.messages; draw(); }
+      catch (e) { draw(); toast('Message not sent. Check your connection and try again.'); }
+      return;
+    }
+    // this-device fallback: the AI answers as the host
+    const c = o.car, t = o.trip, L = S.chat[o.code] = S.chat[o.code] || [], now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+    L.push({ from: 'me', text, time: now(), read: true }); store.set('chat', S.chat); local(); draw(true);
+    let reply;
+    try {
+      reply = await AI.ask(`You are ${c.host}, a private person in Munich's ${c.area} who rents out a ${c.color.toLowerCase()} ${c.title.toLowerCase()} on Nabo (peer-to-peer car rental by SIXT). The driver booked it for ${fmtD(t.from)}–${fmtD(t.to)}, pickup: ${t.pickup === 'meet' ? 'you meet them at the car' : 'keyless with their phone'}. The car is parked ${c.walk} minutes' walk from them in ${c.area}.
+Chat so far: ${JSON.stringify(L.slice(-6).map(m => (m.from === 'me' ? 'Driver: ' : c.host + ': ') + m.text))}
+Reply as ${c.host} in one or two short, friendly sentences, in the language of the driver's last message. Be concrete and helpful. Do not invent prices, fees or street names: the exact spot is in the app under Directions. Reply with the message text only.`, { tier: 'quick' });
+      reply = String(reply || '').trim().replace(/^["']|["']$/g, '').slice(0, 400);
+    } catch (e) { reply = /minute|away|da|on my way/i.test(text) ? `Great, see you in a bit! I'll be by the car in ${c.area}.` : /where|wo /i.test(text) ? `It's parked ${c.walk} minutes' walk from you in ${c.area}. Tap Directions and you'll walk right to it.` : /later|hour|später/i.test(text) ? 'An hour later is fine, just message me when you head out.' : 'Thanks for the message! I\'ll get back to you shortly.'; }
+    L.push({ from: 'host', text: reply || 'See you soon!', time: now(), read: sheet.classList.contains('on') }); store.set('chat', S.chat); local(); draw();
+  };
+  $('#mf').onsubmit = e => { e.preventDefault(); send($('#mi').value); };
+  $$('[data-q]', sheet).forEach(b => b.onclick = () => send(b.dataset.q));
+  setTimeout(() => $('#mi').focus(), 60);
 }
 function bindTrip() {
-  const t = S.trip; if (!t) { $$('[data-star]').forEach(b => b.onclick = () => { const p = S.past[0]; p.rating = +b.dataset.star; store.set('past', S.past); $$('[data-star]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.star <= p.rating)); $('#rateTxt').textContent = 'Thanks, your rating is saved.'; }); return; }
+  const t = S.trip; if (!t) { $$('[data-star]').forEach(b => b.onclick = () => { const p = S.past[0]; p.rating = +b.dataset.star; store.set('past', S.past); if (DB.on && p.code) DB.call('booking', { code: p.code, patch: { rating: p.rating } }).catch(() => {}); $$('[data-star]').forEach(x => x.setAttribute('aria-pressed', +x.dataset.star <= p.rating)); $('#rateTxt').textContent = 'Thanks, your rating is saved.'; }); return; }
   const cb = $('#cancelBtn');
   if (cb) cb.onclick = () => {
     if (!cb.dataset.arm) { cb.dataset.arm = 1; cb.innerHTML = `${ico('x')}Tap again to cancel`; cb.classList.add('warn'); setTimeout(() => { if (cb.isConnected) { delete cb.dataset.arm; cb.innerHTML = `${ico('x')}Cancel reservation`; cb.classList.remove('warn'); } }, 3500); return; }
+    if (DB.on && !t.local) DB.call('booking', { code: t.code, patch: { status: 'cancelled' } }).then(() => DB.sync()).catch(() => {});
     S.trip = null; store.set('trip', null); tripPhotos = { pickup: [], ret: [] }; render(); toast('<b>Cancelled.</b>&nbsp;Nothing to pay.');
   };
   if (t.type === 'sixt') return;
   const c = byId(t.carId); if (!c) return;
-  const setStage = s => { if (t.stage === 'booked') { t.stage = s; store.set('trip', t); } };
+  const setStage = s => { if (t.stage === 'booked') tripPatch({ stage: s }); };
   const lb = $('#lock');
   if (lb && !lb.classList.contains('open')) {
     let p = 0, timer = null;
@@ -536,29 +635,7 @@ function bindTrip() {
   bindPhotos('pc', 'pickup', () => runCheck(c, 'pickup'));
   bindPhotos('rc', 'ret', null);
   $('#endTrip').onclick = () => endTrip(c);
-  // chat
-  const sheet = $('#chat'), msgs = $('#msgs');
-  const draw = () => { const L = S.chat[t.code] || []; msgs.innerHTML = L.length ? L.map(m => `<div class="m ${m.from}">${esc(m.text)}<span>${esc(m.time)}</span></div>`).join('') : `<p class="small muted" style="text-align:center;margin:20px 0">Say hi to ${esc(c.host)}. Replies usually come within minutes.</p>`; msgs.scrollTop = 1e6; };
-  const open = () => { sheet.classList.add('on'); sheet.setAttribute('aria-hidden', 'false'); (S.chat[t.code] || []).forEach(m => m.read = true); store.set('chat', S.chat); const d = $('#msgBtn .dot'); if (d) d.remove(); draw(); setTimeout(() => $('#mi').focus(), 50); };
-  const close = () => { sheet.classList.remove('on'); sheet.setAttribute('aria-hidden', 'true'); };
-  $('#msgBtn').onclick = open; $('#chatX').onclick = close; sheet.onclick = e => { if (e.target === sheet) close(); };
-  const send = async text => {
-    text = text.trim(); if (!text) return;
-    const L = S.chat[t.code] = S.chat[t.code] || [], now = () => new Date().toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-    L.push({ from: 'me', text, time: now(), read: true }); store.set('chat', S.chat); draw(); $('#mi').value = '';
-    msgs.insertAdjacentHTML('beforeend', '<div class="m host typing"><i></i><i></i><i></i></div>'); msgs.scrollTop = 1e6;
-    let reply;
-    try {
-      reply = await AI.ask(`You are ${c.host}, a private person in Munich's ${c.area} who rents out a ${c.color.toLowerCase()} ${c.title.toLowerCase()} on Nabo (peer-to-peer car rental by SIXT). The driver booked it for ${fmtD(t.from)}–${fmtD(t.to)}, pickup: ${t.pickup === 'meet' ? 'you meet them at the car' : 'keyless with their phone'}. The car is parked ${c.walk} minutes' walk from them in ${c.area}.
-Chat so far: ${JSON.stringify(L.slice(-6).map(m => (m.from === 'me' ? 'Driver: ' : c.host + ': ') + m.text))}
-Reply as ${c.host} in one or two short, friendly sentences, in the language of the driver's last message. Be concrete and helpful. Do not invent prices, fees or street names: the exact spot is in the app under Directions. Reply with the message text only.`, { tier: 'quick' });
-      reply = String(reply || '').trim().replace(/^["']|["']$/g, '').slice(0, 400);
-    } catch (e) { reply = /minute|away|da|on my way/i.test(text) ? `Great, see you in a bit! I'll be by the car in ${c.area}.` : /where|wo /i.test(text) ? `It's parked ${c.walk} minutes' walk from you in ${c.area}. Tap Directions and you'll walk right to it.` : /later|hour|später/i.test(text) ? 'An hour later is fine, just message me when you head out.' : 'Thanks for the message! I\'ll get back to you shortly.'; }
-    const ty = $('.typing', msgs); if (ty) ty.remove();
-    L.push({ from: 'host', text: reply || 'See you soon!', time: now(), read: sheet.classList.contains('on') }); store.set('chat', S.chat); draw();
-  };
-  $('#mf').onsubmit = e => { e.preventDefault(); send($('#mi').value); };
-  $$('[data-q]', sheet).forEach(b => b.onclick = () => send(b.dataset.q));
+  $('#msgBtn').onclick = () => openChat({ code: t.code, as: 'driver', other: c.host, sub: `Host · ${c.title} · ${c.area}`, car: c, trip: t, booking: t, local: t.local || !DB.on });
 }
 function bindPhotos(id, kind, after) {
   const show = () => { $(`#${id}Thumbs`).innerHTML = tripPhotos[kind].map((p, i) => `<div><img src="${p.url}" alt="${kind === 'ret' ? 'Return' : 'Pickup'} photo ${i + 1}"><button type="button" aria-label="Remove photo ${i + 1}" data-rmp="${i}">×</button></div>`).join(''); $$(`#${id}Thumbs [data-rmp]`).forEach(b => b.onclick = () => { tripPhotos[kind].splice(+b.dataset.rmp, 1); show(); }); };
@@ -584,11 +661,10 @@ For each damage, give a rough repair cost range in EUR for Munich workshops.
 Return JSON {"same_car":true|false,"summary":"one short sentence for the driver, max 14 words, e.g. Same car as the listing, light wear only.","damage":[{"where":"e.g. rear bumper left","what":"short","cost_min":number,"cost_max":number}],"cleanliness":"clean|ok|dirty"}`, { images: imgs, tier: 'default' });
     OV.hide();
     const L = { summary: res.summary, damage: res.damage || [], clean: res.cleanliness, bad: res.same_car === false || (ret && (res.damage || []).length), label: AI.label(), at: new Date().toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), ret };
-    if (ret) t.returnLog = L; else { t.pickupLog = L; if (t.stage === 'booked') t.stage = 'driving'; }
-    store.set('trip', t); out.innerHTML = logView(L);
+    tripPatch(ret ? { returnLog: L } : { pickupLog: L, stage: 'driving' }); out.innerHTML = logView(L);
     return L;
   } catch (e) {
-    if (e.code === 'offline') { OV.hide(); const L = { summary: 'Photos saved with time and place.', damage: [], label: 'AI offline', at: new Date().toLocaleString('en-GB'), ret }; if (ret) t.returnLog = L; else t.pickupLog = L; store.set('trip', t); out.innerHTML = logView(L); return L; }
+    if (e.code === 'offline') { OV.hide(); const L = { summary: 'Photos saved with time and place.', damage: [], label: 'AI offline', at: new Date().toLocaleString('en-GB'), ret }; tripPatch(ret ? { returnLog: L } : { pickupLog: L, stage: 'driving' }); out.innerHTML = logView(L); return L; }
     const [m, s] = e.code === 'noimg' ? ['Photo AI is not available here', e.message] : aiErr(e); OV.error(m, s, () => runCheck(c, kind));
     return null;
   }
@@ -603,9 +679,10 @@ async function endTrip(c) {
   OV.load('Ending your trip…', `Locking the car and telling ${c.host}`);
   setTimeout(() => {
     S.past.unshift({ code: t.code, carId: c.id, title: c.title, host: c.host, from: t.from, to: t.to, total: t.total, justDone: true });
+    if (DB.on && !t.local) DB.call('booking', { code: t.code, patch: { status: 'done' } }).then(() => DB.sync()).catch(() => {});
     S.past.slice(1).forEach(p => delete p.justDone); store.set('past', S.past.slice(0, 20));
     S.trip = null; store.set('trip', null); tripPhotos = { pickup: [], ret: [] };
-    OV.hide(); render(); window.scrollTo(0, 0); toast(`<b>Trip ended.</b>&nbsp;${eur(t.total)} paid. Receipt in your email.`);
+    OV.hide(); render(); window.scrollTo(0, 0); toast(`<b>Trip ended.</b>&nbsp;The car is locked and ${esc(c.host)} knows it's back.`);
   }, 1300);
 }
 
@@ -726,13 +803,16 @@ V.host = () => {
   </section>
   <section style="padding-top:0"><a class="radarcta" href="#radar"><div><b class="h">Earnings Radar</b><span class="muted">Move the sliders and see what your car earns across Munich's peaks.</span></div><span class="btn ink sm">Open</span></a></section>
   <section style="padding-top:0"><h3 style="margin-bottom:12px">Season alerts</h3><div class="alerts">${up.map(e => { const ec = R.eventCards.find(x => x.ev.id === e.id); return `<div class="al"><div class="d">${d0(e.start).toLocaleString('en-GB', { month: 'short' })}<b>${d0(e.start).getDate()}</b></div><div><b>${esc(e.name)}</b> <span class="small muted">· ${fmtD(e.start)}–${fmtD(e.end)} · ${whenTxt(e)}</span><div class="small muted">${esc(e.why)}</div></div><div style="text-align:right"><b>${eur(ec.self)}</b><div class="small muted">if you host</div></div></div>`; }).join('')}</div></section>
+  ${S.mine.length ? `<section style="padding-top:0"><h3 style="margin-bottom:12px">Bookings for your cars</h3>${!DB.on ? '<p class="muted">Bookings from other people show up here when the app is online.</p>' : S.host.length ? `<div class="hbk">${S.host.map(b => `<div class="hb"><div><b>${esc(b.driverName)}</b> <span class="small muted">· ${esc(b.title)}</span><div class="small muted">${fmtD(b.from)}–${fmtD(b.to)} · ${eur(b.total)} · ${b.status === 'done' ? 'Returned' + (b.rating ? ' · ' + '★'.repeat(b.rating) : '') : b.stage === 'driving' ? 'On the road' : 'Confirmed'} · ${esc(b.code)}</div></div><button class="btn line sm" type="button" data-chat="${esc(b.code)}">${ico('chat')}Message</button></div>`).join('')}</div>` : '<p class="muted">No bookings yet. When a driver books one of your cars, it shows up here and you get a notification.</p>'}</section>` : ''}
   <section style="padding-top:0"><h3 style="margin-bottom:12px">Your cars</h3><div class="grid">${cars.map(c => `<div class="mycar">${carCard({ ...c, mine: true })}${c.mine ? `<div class="ctrls"><button class="btn sm line" data-pause="${esc(c.id)}">${c.paused ? 'Resume listing' : 'Pause listing'}</button><button class="btn sm ghost" data-del="${esc(c.id)}">Remove</button></div>${c.paused ? '<span class="small muted">Paused: drivers cannot book it.</span>' : ''}` : '<span class="small muted">Demo car</span>'}</div>`).join('')}</div></section>
-  </div>`;
+  </div>${chatShell()}`;
 };
 function bindHost() {
-  $$('[data-pause]').forEach(b => b.onclick = () => { const c = S.mine.find(x => x.id === b.dataset.pause); c.paused = !c.paused; store.set('mine', S.mine); render(); toast(c.paused ? 'Listing paused.' : 'Listing live again.'); });
-  $$('[data-del]').forEach(b => b.onclick = () => { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap again to remove'; return; } S.mine = S.mine.filter(x => x.id !== b.dataset.del); store.set('mine', S.mine); render(); toast('Car removed from Nabo.'); });
-  if (!S.pushed) { S.pushed = true; const u = upcoming(1)[0]; if (u) setTimeout(() => push(`${u.name} · ${whenTxt(u)}`, `${u.why}`, 6500, 'radar'), 900); }
+  $$('[data-chat]').forEach(x => x.onclick = () => { const b = S.host.find(h => h.code === x.dataset.chat); if (b) openChat({ code: b.code, as: 'host', other: b.driverName, sub: `Driver · ${b.title} · ${fmtD(b.from)}–${fmtD(b.to)}`, car: byId(b.carId), booking: b }); });
+  badges();
+  $$('[data-pause]').forEach(b => b.onclick = () => { const c = S.mine.find(x => x.id === b.dataset.pause); c.paused = !c.paused; store.set('mine', S.mine); if (DB.on && c.owner) DB.call('listing', { id: c.id, paused: c.paused }).then(() => DB.sync()).catch(() => toast('Could not save. Try again.')); render(); toast(c.paused ? 'Listing paused.' : 'Listing live again.'); });
+  $$('[data-del]').forEach(b => b.onclick = () => { if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Tap again to remove'; return; } const c = S.mine.find(x => x.id === b.dataset.del); if (DB.on && c && c.owner) DB.call('listing', { id: c.id, remove: true }).then(() => DB.sync()).catch(() => toast('Could not save. Try again.')); S.mine = S.mine.filter(x => x.id !== b.dataset.del); store.set('mine', S.mine); render(); toast('Car removed from Nabo.'); });
+  if (!S.pushed) { S.pushed = true; const u = upcoming(1)[0]; if (u) setTimeout(() => { if (!$('#push').classList.contains('on')) push(`${u.name} · ${whenTxt(u)}`, `${u.why}`, 6500, 'radar'); }, 900); }
 }
 
 /* ---------- add a car (host wizard) ---------- */
@@ -772,6 +852,7 @@ V.add = () => {
         <div class="small muted">${p ? esc(p.note) : ''}</div>
         ${p && p.peak ? `<div class="banner" style="margin-top:12px"><span class="tag red">Christmas</span><span class="small">AI sets <b>${eur(p.peak)}</b>/day for the Christmas-market weeks, until 23 Dec, automatically.</span></div>` : ''}</div>
       <div style="display:grid;gap:10px">
+        <label class="fld">Your first name, shown to drivers<input id="hn" value="${esc(S.name)}" maxlength="30" autocomplete="given-name" placeholder="e.g. Mert"></label>
         <label class="toggle"><input type="checkbox" id="o1" ${S.add.opts.delivery ? 'checked' : ''}><span><b>I can deliver within 2 km</b><br><span class="small muted">Drivers pay €12, you bring the car to them.</span></span></label>
         <label class="toggle"><input type="checkbox" id="o2" ${S.add.opts.handsOff ? 'checked' : ''}><span><b>SIXT Hands-off when I'm away</b><br><span class="small muted">SIXT does handover, cleaning and support. You keep 55%.</span></span></label>
         <div class="seg" role="group" aria-label="Availability"><button data-av2="weekends" aria-pressed="${S.add.opts.availability === 'weekends'}">Weekends</button><button data-av2="most" aria-pressed="${S.add.opts.availability === 'most'}">Most days</button></div>
@@ -868,10 +949,14 @@ async function publish() {
   OV.load('Publishing…', `Putting your ${d.title.toLowerCase()} on the map in ${d.area}`);
   let img = 'img/host-estate.jpg';
   try { const s = await shrink(A.photos[0].file, 640); img = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(s.blob); }); } catch (e) {}
-  const id = 'm' + Date.now().toString(36);
-  const car = { id, title: d.title, seg: d.seg, img, color: d.colour, year: d.year, seats: d.seats, fuel: d.fuel, gear: d.gear, area: d.area, walk: 2 + Math.floor(Math.random() * 8), price, host: 'You', pickup: ['keyless'], delivery: A.opts.delivery, handsOff: A.opts.handsOff, blurb: d.desc, feats: [], booked: [], mine: true };
+  const nm = ($('#hn') ? $('#hn').value : S.name).trim(); if (nm) { S.name = nm; store.set('name', nm); }
+  let id = 'm' + Date.now().toString(36);
+  const car = { id, title: d.title, seg: d.seg, img, color: d.colour, year: d.year, seats: d.seats, fuel: d.fuel, gear: d.gear, area: d.area, walk: 2 + Math.floor(Math.random() * 8), price, host: S.name || 'Host', pickup: ['keyless'], delivery: A.opts.delivery, handsOff: A.opts.handsOff, blurb: d.desc, feats: [], booked: [] };
   car.pos = carPos(car);
-  S.mine.unshift(car); store.set('mine', S.mine.slice(0, 5));
+  let saved = null;
+  if (DB.on) { try { saved = (await DB.call('publish', { car })).car; } catch (e) { toast('Saved on this device only: the server did not answer.'); } }
+  if (saved) { id = saved.id; S.mine.unshift({ ...saved, mine: true, hostName: saved.host, host: 'You' }); DB.sync(); }
+  else { S.mine.unshift({ ...car, mine: true, hostName: car.host, host: 'You', local: true }); store.set('mine', S.mine.slice(0, 5)); }
   setTimeout(() => {
     OV.hide(); S.add = { step: 1, photos: [], details: { ...A.details }, check: null, price: null, opts: A.opts };
     location.hash = 'car-' + id; toast(`<b>Published.</b>&nbsp;Drivers in ${esc(d.area)} can book it now.`);
@@ -895,7 +980,9 @@ window.addEventListener('hashchange', () => { render(); const r = location.hash;
 $('#logoSlot').innerHTML = '<img src="img/nabo-wordmark.svg" alt="nabo" height="30" style="height:30px;width:auto;display:block">';
 OV.init();
 AI.on(p => { const el = $('#aiPill'); el.dataset.p = p; el.querySelector('span').textContent = AI.label(); });
-AI.init().then(() => { if ((location.hash || '').startsWith('#find') && AI.sixtLive) loadSixtLive(); });
+AI.init().then(() => { DB.on = AI.db; if (DB.on) DB.sync(); if ((location.hash || '').startsWith('#find') && AI.sixtLive) loadSixtLive(); });
+setInterval(() => { if (DB.on && !document.hidden) DB.sync(); }, 8000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && DB.on) DB.sync(); });
 $('#bell').onclick = () => { const u = upcoming(1)[0]; if (u) push(`${u.name} · ${whenTxt(u)}`, `${u.why} Tap to see what your car earns.`, 6500, 'radar'); };
 render();
 

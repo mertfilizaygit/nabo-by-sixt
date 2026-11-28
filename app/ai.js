@@ -4,7 +4,7 @@
   const D = window.NABO_DATA;
   const listeners = [];
   const AI = {
-    provider: 'checking', images: false, sixtLive: false, _s: null, _ready: null,
+    provider: 'checking', images: false, sixtLive: false, db: false, _s: null, _ready: null,
     on(fn) { listeners.push(fn); fn(this.provider); },
     label() {
       return { claude: 'AI by Claude', gateway: 'AI via SIXT LLM Gateway', offline: 'AI offline · baseline model', checking: 'Connecting AI…' }[this.provider];
@@ -15,7 +15,7 @@
         // 1) server mode (SIXT LLM Gateway + SIXT MCP behind /api)
         try {
           const r = await fetch('api/health', { cache: 'no-store' });
-          if (r.ok) { const j = await r.json(); if (j && j.ai) { this.provider = 'gateway'; this.images = true; this.sixtLive = !!j.sixt; return done(); } }
+          if (r.ok) { const j = await r.json(); this.db = !!(j && j.db); if (j && j.ai) { this.provider = 'gateway'; this.images = true; this.sixtLive = !!j.sixt; return done(); } }
         } catch (e) { /* not served by our server */ }
         // 2) Claude-hosted artifact
         if (window.claude && typeof window.claude.use === 'function') {
