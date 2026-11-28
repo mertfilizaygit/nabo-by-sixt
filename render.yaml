@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: nabo-by-sixt
+    runtime: node
+    plan: free
+    buildCommand: echo "no build step"
+    startCommand: node server/server.js
+    healthCheckPath: /api/health
+    envVars:
+      - key: LLM_GW_API_KEY
+        sync: false

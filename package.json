@@ -1,0 +1,8 @@
+{
+  "name": "nabo-by-sixt",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Nabo by SIXT: car rental from the people next door (hackaTUM 2026, SIXT challenge)",
+  "scripts": { "start": "node server/server.js" },
+  "engines": { "node": ">=18" }
+}
