@@ -3,11 +3,13 @@
 //   POST /api/ai              -> SIXT LLM Gateway (OpenAI-compatible), text + photos
 //   GET  /api/sixt/tools      -> tool list of the SIXT MCP server (to inspect the schemas)
 //   GET  /api/sixt/offers     -> live SIXT offers for a place and dates via the SIXT MCP server
+//   POST /api/data            -> shared listings, bookings and chats (Upstash Redis: KV_REST_API_URL + KV_REST_API_TOKEN)
 // On Vercel the same endpoints run as functions in api/. Node 18+, no dependencies.  LLM_GW_API_KEY=... node server/server.js
 const http = require('http');
 const fs = require('fs');
 const path = require('path');
 const { ask, sixtOffers, sixtTools, health, LLM_KEY, MCP_URL } = require('../lib/core');
+const db = require('../lib/db');
 
 const PORT = process.env.PORT || 8080;
 const APP_DIR = path.resolve(__dirname, process.env.APP_DIR || '../app');
@@ -21,6 +23,7 @@ http.createServer(async (req, res) => {
   try {
     if (u.pathname === '/api/health') return send(res, 200, health());
     if (u.pathname === '/api/ai' && req.method === 'POST') { const b = await body(req); return send(res, 200, { text: await ask(b) }); }
+    if (u.pathname === '/api/data' && req.method === 'POST') { try { return send(res, 200, await db.handle(await body(req))); } catch (e) { return send(res, e.status || 500, { error: e.message, code: e.code }); } }
     if (u.pathname === '/api/sixt/tools') return send(res, 200, { tools: await sixtTools() });
     if (u.pathname === '/api/sixt/offers') return send(res, 200, { offers: await sixtOffers({ q: u.searchParams.get('q') || 'München Hauptbahnhof', from: u.searchParams.get('from'), to: u.searchParams.get('to') }) });
     let p = path.normalize(path.join(APP_DIR, decodeURIComponent(u.pathname === '/' ? '/index.html' : u.pathname)));
