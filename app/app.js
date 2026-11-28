@@ -38,7 +38,7 @@ const OV = {
   },
   hide() { this.el.classList.remove('on'); this.L.idle(); }
 };
-function toast(html, ms = 3200) { const t = $('#toast'); t.innerHTML = html; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), ms); }
+function toast(html, ms = 3200) { const t = $('#toast'); t.innerHTML = `<span>${html}</span>`; t.classList.add('on'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('on'), ms); }
 function push(title, body, ms = 6500) {
   const p = $('#push');
   p.innerHTML = `<img src="img/nabo-app-icon.svg" alt="" width="44" height="44"><div><div style="display:flex;justify-content:space-between;gap:8px"><b class="h" style="font-size:16px">${esc(title)}</b><span class="small muted">now</span></div><div class="small" style="margin-top:2px">${esc(body)}</div></div>`;
@@ -60,30 +60,63 @@ function days(f, t) { return Math.max(1, Math.round((d0(t) - d0(f)) / 86400000) 
 
 /* ---------- map ---------- */
 function mapSVG(list, opts = {}) {
-  const A = D.areas, counts = {};
+  const A = D.areas, counts = {}, big = !!opts.big, sc = big ? 1.45 : 1;
   const pins = list.map(c => {
     const [x, y] = A[c.area] || [500, 420]; const k = counts[c.area] = (counts[c.area] || 0) + 1;
-    const ox = (k - 1) * 62 - (k > 1 ? 26 : 0), oy = (k - 1) * 40;
+    const ox = (k - 1) * 62 * sc - (k > 1 ? 26 * sc : 0), oy = (k - 1) * 40 * sc;
     const on = available(c);
-    return `<g class="mpin" data-id="${esc(c.id)}" transform="translate(${x + ox} ${y + oy})" tabindex="0" role="link" aria-label="${esc(c.title)} ${eur(c.price)} per day">
+    return `<g class="mpin${S.mapSel === c.id ? ' sel' : ''}${on ? '' : ' off'}" data-id="${esc(c.id)}" transform="translate(${x + ox} ${y + oy}) scale(${sc})" tabindex="0" role="button" aria-label="${esc(c.title)} ${eur(c.price)} per day">
       <rect x="-40" y="-52" width="80" height="40" rx="20" fill="${on ? '#fff' : '#eee'}" stroke="#111" stroke-opacity=".14" stroke-width="1.5"/>
       <text x="0" y="-25" text-anchor="middle" font-family="Gabarito" font-weight="800" font-size="22" fill="${on ? '#111' : '#999'}">${eur(c.price)}</text>
       <path d="M-8 -13 L0 -4 L8 -13Z" fill="${on ? '#fff' : '#eee'}"/></g>`;
   }).join('');
-  const sixt = opts.sixt ? `<g transform="translate(445 430)"><rect x="-34" y="-16" width="68" height="32" rx="8" fill="#111"/><text y="6" text-anchor="middle" font-family="Gabarito" font-weight="800" font-size="15" fill="#fff">SIXT</text></g><text x="445" y="468" text-anchor="middle" font-size="14" fill="#5d5850">Hauptbahnhof</text>` : '';
-  const vb = opts.focus && A[opts.focus] ? `${A[opts.focus][0] - 260} ${A[opts.focus][1] - 190} 520 340` : '70 110 800 620';
+  const sixt = opts.sixt ? `<g transform="translate(445 430) scale(${sc})"><rect x="-34" y="-16" width="68" height="32" rx="8" fill="#111"/><text y="6" text-anchor="middle" font-family="Gabarito" font-weight="800" font-size="15" fill="#fff">SIXT</text></g><text x="445" y="${430 + 38 * sc}" text-anchor="middle" font-size="${14 * sc}" fill="#5d5850">Hauptbahnhof</text>` : '';
+  const vb = opts.focus && A[opts.focus] ? `${A[opts.focus][0] - 260} ${A[opts.focus][1] - 190} 520 340` : big ? '70 60 760 760' : '70 110 800 620';
   return `<svg viewBox="${vb}" preserveAspectRatio="xMidYMid ${opts.focus ? 'slice' : 'meet'}" role="img" aria-label="Map of Munich with cars">
-    <rect width="1000" height="800" fill="#f7f2e9"/>
-    <g stroke="#ece3d3" stroke-width="3" fill="none">${Array.from({ length: 14 }, (_, i) => `<path d="M0 ${60 + i * 55} Q 500 ${40 + i * 55} 1000 ${70 + i * 55}"/>`).join('')}${Array.from({ length: 16 }, (_, i) => `<path d="M${40 + i * 62} 0 Q ${60 + i * 62} 400 ${30 + i * 62} 800"/>`).join('')}</g>
+    <rect x="-600" y="-600" width="2200" height="2000" fill="#f7f2e9"/>
+    <g stroke="#ece3d3" stroke-width="3" fill="none">${Array.from({ length: 30 }, (_, i) => `<path d="M-400 ${-380 + i * 55} Q 500 ${-400 + i * 55} 1400 ${-370 + i * 55}"/>`).join('')}${Array.from({ length: 28 }, (_, i) => `<path d="M${-330 + i * 62} -600 Q ${-310 + i * 62} 400 ${-340 + i * 62} 1400"/>`).join('')}</g>
     <ellipse cx="510" cy="420" rx="330" ry="285" fill="none" stroke="#e2d6c2" stroke-width="12"/>
     <path d="M585 150 C 610 170, 640 230, 640 300 C 640 340, 615 360, 595 350 C 575 330, 565 250, 560 190 Z" fill="#dde8cc"/>
     <text x="598" y="258" text-anchor="middle" font-size="13" fill="#6d8a55" transform="rotate(-80 598 258)">Englischer Garten</text>
-    <path d="M655 -10 C 625 120, 640 230, 615 330 C 595 420, 568 470, 598 560 C 622 640, 605 720, 565 810" fill="none" stroke="#bcd7e6" stroke-width="18" stroke-linecap="round"/>
-    <ellipse cx="430" cy="505" rx="36" ry="22" fill="#efe1c4"/><text x="430" y="540" text-anchor="middle" font-size="12" fill="#8a7a5c">Theresienwiese</text>
-    ${Object.entries(A).map(([n, [x, y]]) => `<text x="${x}" y="${y + 26}" text-anchor="middle" font-size="17" font-weight="600" fill="#9a907f">${esc(n)}</text>`).join('')}
+    <path d="M690 -600 C 660 -300, 670 -120, 655 -10 C 625 120, 640 230, 615 330 C 595 420, 568 470, 598 560 C 622 640, 605 720, 565 810 C 530 900, 520 1100, 540 1400" fill="none" stroke="#bcd7e6" stroke-width="18" stroke-linecap="round"/>
+    <ellipse cx="430" cy="505" rx="36" ry="22" fill="#efe1c4"/><text x="430" y="540" text-anchor="middle" font-size="${12 * (big ? 1.3 : 1)}" fill="#8a7a5c">Theresienwiese</text>
+    ${Object.entries(A).map(([n, [x, y]]) => `<text x="${x}" y="${y + 26 * (big ? 1.25 : 1)}" text-anchor="middle" font-size="${big ? 23 : 17}" font-weight="600" fill="#9a907f">${esc(n)}</text>`).join('')}
     ${sixt}${pins}</svg>`;
 }
-function bindMap(root) { $$('.mpin', root).forEach(p => { const go = () => location.hash = 'car-' + p.dataset.id; p.onclick = go; p.onkeydown = e => { if (e.key === 'Enter') go(); }; }); }
+function mapPreview(c) {
+  if (!c) return '';
+  const on = available(c);
+  return `<div class="mprev" role="dialog" aria-label="${esc(c.title)}">
+    <img src="${esc(c.img)}" alt="${esc(c.color + ' ' + c.title)}">
+    <div class="mi"><b>${esc(c.title)}</b><span class="small muted">${esc(c.host)} · ${esc(c.area)} · ${esc(c.walk)} min walk</span><span class="pr">${eur(c.price)}<span class="muted">/day</span> <span class="small muted">· ${fmtD(S.q.from)}–${fmtD(S.q.to)}</span></span></div>
+    <button class="x" type="button" aria-label="Close" id="mpx">×</button>
+    <div class="mb"><a class="btn line sm" href="#car-${esc(c.id)}">Details</a><button class="btn gold sm" type="button" id="mres" ${on ? '' : 'disabled'}>${on ? 'Reserve · pay at pickup' : 'Booked for these dates'}</button></div>
+  </div>`;
+}
+function quickReserve(c) {
+  const f = S.q.from, t = S.q.to, n = days(f, t), total = c.price * n;
+  OV.load('Reserving…', `Telling ${c.host} you're coming`);
+  setTimeout(() => {
+    S.trip = { carId: c.id, from: f, to: t, pickup: c.pickup.includes('keyless') ? 'keyless' : 'meet', total, code: 'NB-' + Math.random().toString(36).slice(2, 6).toUpperCase() };
+    store.set('trip', S.trip); S.mapSel = null; S.showMap = false; document.body.classList.remove('mapmode');
+    OV.hide(); location.hash = 'trip'; toast(`<b>Reserved.</b>&nbsp;${esc(c.title)} · ${fmtD(f)}`);
+  }, 1500);
+}
+// pins select a car on the map; the preview card on the map finishes the choice
+function bindMap(root, opts = {}) {
+  const box = opts.box;
+  const select = id => {
+    if (!box) { location.hash = 'car-' + id; return; }
+    S.mapSel = id; document.body.classList.add('mapsel');
+    $$('.mpin', root).forEach(p => p.classList.toggle('sel', p.dataset.id === id));
+    const prev = $('.mprev', box); if (prev) prev.remove();
+    box.insertAdjacentHTML('beforeend', mapPreview(byId(id)));
+    $('#mpx', box).onclick = e => { e.stopPropagation(); S.mapSel = null; document.body.classList.remove('mapsel'); $$('.mpin', root).forEach(p => p.classList.remove('sel')); $('.mprev', box).remove(); };
+    const r = $('#mres', box); if (r) r.onclick = () => quickReserve(byId(id));
+  };
+  $$('.mpin', root).forEach(p => { p.onclick = e => { e.stopPropagation(); select(p.dataset.id); }; p.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(p.dataset.id); } }; });
+  if (box && S.mapSel && byId(S.mapSel)) select(S.mapSel);
+}
 
 /* ---------- views ---------- */
 const V = {};
@@ -146,7 +179,7 @@ V.find = () => {
       ${booked.length ? `<h3 style="margin:28px 0 12px">Booked for these dates</h3><div class="grid">${booked.map(c => carCard(c)).join('')}</div>` : ''}
       ${showSixt ? sixtBlock() : ''}
     </div>
-    <div class="mapbox ${S.showMap ? 'show' : ''}" id="map">${mapSVG(sorted, { sixt: showSixt })}</div>
+    <div class="mapbox ${S.showMap ? 'show' : ''}" id="map">${mapSVG(sorted, { sixt: showSixt, big: S.showMap && matchMedia('(max-width:980px)').matches })}</div>
   </div>
   <button class="btn ink maptoggle" id="mt">${S.showMap ? 'Show list' : 'Show map'}</button>
   </div>`;
@@ -172,8 +205,9 @@ function bindFind() {
   $('#wiesnTry').onclick = () => { if (overlapsWiesn(S.q.from, S.q.to)) { S.q.from = '2026-12-05'; S.q.to = '2026-12-06'; } else { S.q.from = '2027-09-18'; S.q.to = '2027-09-19'; } render(); };
   $('#af').onsubmit = e => { e.preventDefault(); askNabo($('#ai-q').value.trim()); };
   const ac = $('#aclear'); if (ac) ac.onclick = () => { S.ask = null; S.q.seg = 'all'; render(); };
-  $('#mt').onclick = () => { S.showMap = !S.showMap; render(); if (S.showMap) $('#map').scrollIntoView({ behavior: 'smooth' }); };
-  bindMap($('#map'));
+  $('#mt').onclick = () => { S.showMap = !S.showMap; if (!S.showMap) S.mapSel = null; render(); };
+  document.body.classList.toggle('mapmode', !!S.showMap && matchMedia('(max-width:980px)').matches);
+  bindMap($('#map'), { box: $('#map') });
   $$('[data-sixt]').forEach(b => b.onclick = () => sixtReserve(b.dataset.sixt));
   if (AI.sixtLive) loadSixtLive();
 }
@@ -335,7 +369,7 @@ async function runPickupCheck(c, photos) {
     const res = await AI.askJSON(`You are Nabo's condition checker for a peer-to-peer car rental in Munich. Image 1 is the host's listing photo of a ${c.color} ${c.title}. The other images were taken by the driver at pickup.
 Compare them. Note existing visible damage (scratches, dents, cracks, curb rash), dirt, and whether the car in the pickup photos is the same car as the listing.
 For each damage, give a rough repair cost range in EUR for Munich workshops.
-Return JSON {"same_car":true|false,"summary":"one sentence","damage":[{"where":"e.g. rear bumper left","what":"short","cost_min":number,"cost_max":number}],"cleanliness":"clean|ok|dirty"}`, { images: imgs, tier: 'default' });
+Return JSON {"same_car":true|false,"summary":"one short sentence for the driver, max 14 words, e.g. Same car as the listing, light wear only.","damage":[{"where":"e.g. rear bumper left","what":"short","cost_min":number,"cost_max":number}],"cleanliness":"clean|ok|dirty"}`, { images: imgs, tier: 'default' });
     OV.hide();
     const dmg = (res.damage || []);
     out.innerHTML = `<div class="verdict"><span class="tag ${res.same_car === false ? 'red' : 'ok'}">${res.same_car === false ? 'Different car?' : 'Logged'}</span><div><b>${esc(res.summary || '')}</b><div class="small muted">${esc(AI.label())} · cleanliness: ${esc(res.cleanliness || 'n/a')}</div></div></div>
@@ -347,6 +381,30 @@ Return JSON {"same_car":true|false,"summary":"one sentence","damage":[{"where":"
 }
 
 /* ---------- host ---------- */
+// Earnings Radar chart: monthly bars over a lane of Munich's peak periods, placed by date. Tapping a band hands it to SIXT.
+const EV_SHORT = { xmas: 'Christmas', bau: 'BAU fair', fasching: 'Winter break', easter: 'Easter', pfingsten: 'Whitsun', tl: 'Messe', summer: 'Summer holidays', iaa: 'IAA', wiesn: 'Wiesn' };
+function radarChart(R, max) {
+  const pos = iso => { const d = d0(iso), idx = (d.getFullYear() * 12 + d.getMonth()) - (2026 * 12 + 11), dim = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); return (idx + (d.getDate() - 1) / dim) / 12; };
+  const rows = []; const bands = D.events.map(e => {
+    const on = S.radar.handsOff.includes(e.id), label = EV_SHORT[e.id] || e.name;
+    const need = (label.length * 7.4 + 18 + (on ? 34 : 0)) / 620;   // label width as a share of the narrowest chart (620px)
+    let a = Math.max(0, pos(e.start));
+    if (a + need > 1) a = 1 - need;
+    const b = Math.min(1, Math.max(pos(e.end) + 1 / 365, a + need));
+    let r = rows.findIndex(end => end <= a - 0.006); if (r < 0) { rows.push(b); r = rows.length - 1; } else rows[r] = b;
+    return `<button class="ev" data-ho="${e.id}" aria-pressed="${on}" title="${esc(e.name)} · ${fmtD(e.start)}–${fmtD(e.end)}. ${on ? 'SIXT handles the handovers.' : 'Tap to let SIXT handle the handovers.'}" style="left:${(a * 100).toFixed(2)}%;width:${((b - a) * 100).toFixed(2)}%;top:${r * 38}px">${esc(EV_SHORT[e.id] || e.name)}${on ? '<small>SIXT</small>' : ''}</button>`;
+  }).join('');
+  const cols = R.months.map(m => {
+    const pk = m.events.length > 0, isMax = m.earn === max, h = Math.max(3, (m.earn / max) * 100);
+    return `<div class="col ${pk ? 'pk' : ''} ${isMax ? 'max' : ''}" title="${esc(m.label)} ${m.year}: ${eur(m.earn)}"><span class="val">${eur(m.earn)}</span><i style="height:${h.toFixed(1)}%"></i></div>`;
+  }).join('');
+  return `<div class="rchart" role="group" aria-label="Estimated earnings by month and Munich's peak periods"><div class="rin">
+    <div class="cols">${cols}</div>
+    <div class="mlabels">${R.months.map(m => `<span>${esc(m.label)}</span>`).join('')}</div>
+    <div class="lane" style="height:${rows.length * 38}px">${bands}</div>
+  </div></div>
+  <div class="rleg small muted"><span><i class="sw pk"></i>Month with a peak</span><span><i class="sw ho"></i>SIXT Hands-off: tap a period to hand it over</span></div>`;
+}
 V.host = () => {
   const cars = [...S.mine, ...D.listings.filter(c => c.id === 'c1')];
   const sel = byId(S.radar.carId) || cars[0];
@@ -373,10 +431,7 @@ V.host = () => {
       <div class="hd"><div class="small muted">You hand over the car on weekends</div><div class="v">~${eur(R.weekendMonthly)}<span style="font-size:18px">/month</span></div><div class="small muted">Self-hosted, you keep 75%</div></div>
       <div class="hd k"><div class="small" style="opacity:.75">On holiday during Wiesn? Leave it to SIXT</div><div class="v">~${eur(R.wiesnHandsOff)}</div><div class="small" style="opacity:.75">${R.wiesnDays} days, SIXT Hands-off, zero effort</div></div>
     </div>
-    <div class="small" style="font-weight:700;margin-bottom:6px">SIXT Hands-off during</div>
-    <div class="chips" style="padding-top:0">${D.events.map(e => `<button class="chip" data-ho="${e.id}" aria-pressed="${S.radar.handsOff.includes(e.id)}">${esc(e.name)}</button>`).join('')}</div>
-    <div class="bars" role="img" aria-label="Estimated earnings by month">${R.months.map(m => { const ev = m.events.map(id => D.events.find(e => e.id === id)); const pk = ev.length > 0, isMax = m.earn === max; return `<div class="bar ${pk ? 'pk' : ''} ${isMax ? 'max' : ''}" title="${esc(m.label)} ${m.year}: ${eur(m.earn)}"><em style="bottom:calc(${(m.earn / max) * 100}% + 26px)">${m.earn >= max * 0.55 ? eur(m.earn) : ''}</em><i style="height:${Math.max(3, (m.earn / max) * 100)}%"></i><span>${esc(m.label)}</span></div>`; }).join('')}</div>
-    <p class="small muted" style="margin-top:10px">Gold = a peak falls in that month. ${R.months.filter(m => m.events.length).map(m => `${m.label}: ${m.events.map(id => D.events.find(e => e.id === id).name).join(', ')}`).slice(0, 4).join(' · ')}</p>
+    ${radarChart(R, max)}
     ${S.radar.ai && S.radar.ai.carId === sel.id ? `<div class="aibox"><b class="h" style="font-size:17px">AI read</b><div>${esc(S.radar.ai.insight || '')}</div></div>` : ''}
   </div></section>
   <section style="padding-top:0"><h3 style="margin-bottom:12px">Your cars</h3><div class="grid">${cars.map(c => carCard({ ...c, mine: true })).join('')}</div></section>
@@ -552,6 +607,7 @@ function render() {
   const h = (location.hash || '#home').slice(1);
   const [name, ...rest] = h.split('-'); const id = rest.join('-');
   const r = V[name] ? name : 'home';
+  document.body.classList.remove('mapmode', 'mapsel');
   $('#view').innerHTML = V[r](id);
   $$('nav a[data-r]').forEach(a => a.setAttribute('aria-current', a.dataset.r === r ? 'page' : 'false'));
   ({ find: bindFind, car: () => bindCar(id), trip: bindTrip, host: bindHost, add: bindAdd }[r] || (() => {}))();
