@@ -258,7 +258,7 @@ V.find = () => {
 };
 function askBox() {
   const A = S.ask.res, pc = (A.picks || []).map(byId).filter(Boolean);
-  const head = A.no_fit ? 'No neighbour car fits this trip' : esc(SEG_LABEL[A.segment] || 'Suggested cars') + (A.seats_needed ? ` · for ${esc(A.seats_needed)} people` : '');
+  const head = A.no_fit ? 'No neighbour car fits this trip' : esc(SEG_LABEL[A.segment] || 'Suggested cars') + (A.seats_needed > 2 ? ` · for ${esc(A.seats_needed)} people` : '');
   return `<div class="aibox" role="status">
     <div class="aih"><b class="h">${head}</b><span class="ai-pill" data-p="${esc(S.ask.provider)}"><i></i>${esc(S.ask.label)}</span></div>
     <div>${esc(A.why || '')}</div>${A.tip ? `<div class="small muted">Tip: ${esc(A.tip)}</div>` : ''}
@@ -326,13 +326,15 @@ function sixtReserve(id) {
 /* ---------- Ask Nabo ---------- */
 async function askNabo(q) {
   if (!q) { $('#ai-q').focus(); return; }
-  const cat = all().map(c => ({ id: c.id, title: c.title, seg: c.seg, seats: c.seats, fuel: c.fuel, gear: c.gear, area: c.area, price: c.price, feats: c.feats, available: available(c) }));
-  const prompt = `You are Nabo, a car-rental assistant for neighbourhood car sharing in Munich. A driver describes a trip. Choose the best cars from the catalog.
+  const row = c => ({ id: c.id, title: c.title, seg: c.seg, seats: c.seats, fuel: c.fuel, gear: c.gear, area: c.area, price: c.price, feats: c.feats });
+  const free = all().filter(available).map(row), taken = all().filter(c => !available(c)).map(c => c.title);
+  const prompt = `You are Nabo, a car-rental assistant for neighbourhood car sharing in Munich. A driver describes a trip. Choose the best cars.
 Trip: "${q.replace(/"/g, "'")}"
 Dates: ${S.q.from} to ${S.q.to}
-Catalog: ${JSON.stringify(cat)}
-Rules: count the people (the driver counts too, "7 friends" means 8 people). The biggest car seats 9. Only pick cars that fit everyone. If nothing fits, return no picks and say so plainly.
-Return JSON {"segment":"everyday|electric|family|group|camper|utility|classic","seats_needed":number,"picks":["id",...up to 3, available cars first],"why":"one or two short plain sentences naming the key reason","tip":"one short practical tip for this trip"}`;
+Cars free on these dates: ${JSON.stringify(free)}
+Booked on these dates (never pick these): ${JSON.stringify(taken)}
+Rules: count the people (the driver counts too, "7 friends" means 8 people). The biggest car seats 9. Only pick free cars that fit everyone. If nothing fits, return no picks and say so plainly. Never mention ids in the text.
+Return JSON {"segment":"everyday|electric|family|group|camper|utility|classic","seats_needed":number,"picks":["id",...up to 3, best first],"why":"one or two short plain sentences naming the key reason","tip":"one short practical tip for this trip"}`;
   OV.load('Asking Nabo…', 'Matching your trip to cars nearby');
   try {
     const res = fixAsk(q, await AI.askJSON(prompt, { tier: 'quick' }));
@@ -549,7 +551,7 @@ function bindTrip() {
     try {
       reply = await AI.ask(`You are ${c.host}, a private person in Munich's ${c.area} who rents out a ${c.color.toLowerCase()} ${c.title.toLowerCase()} on Nabo (peer-to-peer car rental by SIXT). The driver booked it for ${fmtD(t.from)}–${fmtD(t.to)}, pickup: ${t.pickup === 'meet' ? 'you meet them at the car' : 'keyless with their phone'}. The car is parked ${c.walk} minutes' walk from them in ${c.area}.
 Chat so far: ${JSON.stringify(L.slice(-6).map(m => (m.from === 'me' ? 'Driver: ' : c.host + ': ') + m.text))}
-Reply as ${c.host} in one or two short, friendly sentences, in the language of the driver's last message. Be concrete and helpful. Do not invent prices or fees. Reply with the message text only.`, { tier: 'quick' });
+Reply as ${c.host} in one or two short, friendly sentences, in the language of the driver's last message. Be concrete and helpful. Do not invent prices, fees or street names: the exact spot is in the app under Directions. Reply with the message text only.`, { tier: 'quick' });
       reply = String(reply || '').trim().replace(/^["']|["']$/g, '').slice(0, 400);
     } catch (e) { reply = /minute|away|da|on my way/i.test(text) ? `Great, see you in a bit! I'll be by the car in ${c.area}.` : /where|wo /i.test(text) ? `It's parked ${c.walk} minutes' walk from you in ${c.area}. Tap Directions and you'll walk right to it.` : /later|hour|später/i.test(text) ? 'An hour later is fine, just message me when you head out.' : 'Thanks for the message! I\'ll get back to you shortly.'; }
     const ty = $('.typing', msgs); if (ty) ty.remove();
