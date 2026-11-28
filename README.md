@@ -17,7 +17,7 @@ When no neighbour car is free (for example on Wiesn weekend), the app shows SIXT
 | | AI | SIXT offers |
 |---|---|---|
 | Claude-hosted link (claude.ai artifact) | Claude, via the artifact's `sample` capability (vision included). The viewer allows it once. | Sample data |
-| This server | **SIXT LLM Gateway** (`claude-haiku-5.5`, OpenAI-compatible) | **Live from the SIXT MCP server** |
+| Server version (Vercel or Node) | **SIXT LLM Gateway** (`claude-haiku-5.5`, OpenAI-compatible) | **Live from the SIXT MCP server** |
 
 The front end picks the provider at load: it calls `/api/health` first, then Claude, then falls back to an offline baseline. The footer shows which one is active.
 
@@ -57,13 +57,17 @@ The tool names and argument names are matched by pattern (`suggest…location`, 
 
 ## Deploy
 
-Any Node host works (Render, Railway, Fly.io). Set `LLM_GW_API_KEY` as a secret. Never put the key in the front end.
+**Vercel (live version):** import this repo, keep the defaults (`vercel.json` serves `app/` and runs `api/` as functions) and add the environment variable `LLM_GW_API_KEY`. Never put the key in the front end.
+
+**Any Node host** (Render, Railway, Fly): start command `node server/server.js`, same environment variable.
 
 ## Files
 
 ```
-app/      front end (index.html, app.js, ai.js, data.js, loader.js, img/)
-server/   server.js, package.json, README.md
+app/      front end, installable PWA (index.html, app.js, ai.js, data.js, loader.js, manifest, sw.js, icons/, img/)
+api/      Vercel functions: health, ai, sixt/tools, sixt/offers
+lib/      shared core: SIXT LLM Gateway + SIXT MCP client
+server/   the same API as a plain Node server
 ```
 
 The listings are demo data with generated photos. The peak dates are real: Oktoberfest 18 Sep–3 Oct 2027, IAA Mobility 7–12 Sep 2027, BAU 11–15 Jan 2027, and the Bavarian school holidays 2026/27.
